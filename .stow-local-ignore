@@ -1,5 +1,10 @@
 ^/README\.md$
 ^/LICENSE$
+^/CONTRIBUTING\.md$
+^/SECURITY\.md$
+^/CHANGELOG\.md$
+^/\.editorconfig$
+^/docs
 ^/\.git
 ^/\.github
 ^/\.DS_Store$

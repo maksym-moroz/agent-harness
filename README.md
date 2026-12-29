@@ -19,8 +19,14 @@ ln -s "$HOME/AGENTS.md" "$HOME/.gemini/GEMINI.md"
 
 ### As a GNU Stow package (or git submodule inside private dotfiles)
 
-Mount this repository inside your dotfiles root and stow it alongside private configs. `.stow-local-ignore` ensures only `AGENTS.md` (and `.agents/skills/` as skills are added) are linked into `$HOME`:
+Mount this repository inside your dotfiles root and stow it alongside private configs. [`.stow-local-ignore`](./.stow-local-ignore) ensures only `AGENTS.md` (and `.agents/skills/` as skills graduate) are linked into `$HOME`:
 
 ```sh
 stow --dir="$HOME/.dotfiles" --target="$HOME" agent-harness
 ```
+
+## Governance
+
+- Contribution standards and ablation bar: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- Threat model and vulnerability reporting: [`SECURITY.md`](./SECURITY.md)
+- Change history: [`CHANGELOG.md`](./CHANGELOG.md)

@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Clean-room & secret pattern check
+        run: |
+          if git grep -nE '(/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+|\.atlassian\.net|gitlab\.[A-Za-z0-9.-]+\.(dev|ai|internal)|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' \
+            -- ':!.github/workflows/ci.yml'; then
+            echo "Found machine-local, private host, or credential pattern in tracked files."
+            exit 1
+          fi
+
+  stow-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GNU Stow
+        run: sudo apt-get update && sudo apt-get install -y stow
+      - name: Verify clean Stow package linking
+        run: |
+          set -euo pipefail
+          TMP_ROOT=$(mktemp -d)
+          mkdir -p "$TMP_ROOT/dotfiles" "$TMP_ROOT/home"
+          ln -s "$GITHUB_WORKSPACE" "$TMP_ROOT/dotfiles/agent-harness"
+          stow --verbose=2 --dir="$TMP_ROOT/dotfiles" --target="$TMP_ROOT/home" agent-harness
+          test -L "$TMP_ROOT/home/AGENTS.md"
+          for forbidden in README.md LICENSE CONTRIBUTING.md SECURITY.md CHANGELOG.md .editorconfig docs .github; do
+            if [ -e "$TMP_ROOT/home/$forbidden" ] || [ -L "$TMP_ROOT/home/$forbidden" ]; then
+              echo "Forbidden file leaked into Stow target: $forbidden"
+              exit 1
+            fi
+          done
+
+  markdown-and-skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate relative links and SKILL.md frontmatter
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          errors = []
+          link_re = re.compile(r'\[[^\]]+\]\(([^)]+)\)')
+
+          for md in sorted(root.rglob("*.md")):
+              if ".git" in md.parts:
+                  continue
+              text = md.read_text(encoding="utf-8")
+              # Check relative markdown links
+              for target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  clean = target.split("#", 1)[0].strip()
+                  if not clean:
+                      continue
+                  resolved = (md.parent / clean).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{md}: broken relative link -> {target}")
+
+              # Validate SKILL.md frontmatter when skills exist
+              if md.name == "SKILL.md":
+                  if not text.startswith("---\n"):
+                      errors.append(f"{md}: missing YAML frontmatter")
+                  else:
+                      end = text.find("\n---\n", 4)
+                      if end == -1:
+                          errors.append(f"{md}: unterminated YAML frontmatter")
+                      else:
+                          fm = text[4:end]
+                          for key in ("name:", "description:"):
+                              if key not in fm:
+                                  errors.append(f"{md}: missing frontmatter key {key}")
+
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("Markdown link and SKILL.md validation passed.")
+          PY
